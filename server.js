@@ -592,6 +592,12 @@ function trashDelete(id) {
   const full = path.join(TRASH_DIR, String(id).replace(/\//g, path.sep));
   if (!fs.existsSync(full)) throw new Error('文件不存在');
   fs.rmSync(full, { force: true });
+  // 顺手清掉空的批次目录和 meta.json
+  try {
+    const dir = path.dirname(full);
+    const rest = fs.readdirSync(dir).filter((f) => f !== 'meta.json');
+    if (!rest.length) fs.rmSync(dir, { recursive: true, force: true });
+  } catch (e) {}
   push('warn', '已永久删除：' + id);
   return true;
 }
