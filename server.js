@@ -23,6 +23,7 @@ function loadConfig() {
     hexoBin: 'node_modules/hexo-cli/bin/hexo',
     previewPort: 4000,
     autoSaveMs: 4000,
+    debug: false,
     imageRepo: 'milkmoli/milkmoliimg',
     imageBranch: 'main',
     imageDir: 'blog',
@@ -57,15 +58,48 @@ let seq = 0;
 let previewProc = null;
 let publish = { running: false, phase: 'idle', startedAt: 0 };
 let lastDeploy = '';
+let savedAt = 0;
+
+const LOG_DIR = path.join(ROOT, 'logs');
 
 function push(level, raw) {
   const clean = String(raw).replace(/\u001b\[[0-9;]*m/g, '').replace(/\r/g, '');
   for (const line of clean.split('\n')) {
     if (!line.trim()) continue;
     seq += 1;
-    logs.push({ id: seq, t: Date.now(), level, text: line.slice(0, 500) });
+    const entry = { id: seq, t: Date.now(), level, text: line.slice(0, 500) };
+    logs.push(entry);
+    try {
+      fs.mkdirSync(LOG_DIR, { recursive: true });
+      const day = new Date().toISOString().slice(0, 10);
+      fs.appendFileSync(path.join(LOG_DIR, 'console-' + day + '.log'),
+        new Date(entry.t).toLocaleString('zh-CN') + ' [' + level + '] ' + entry.text + '\n', 'utf8');
+    } catch (e) {}
   }
-  if (logs.length > 1200) logs = logs.slice(-1200);
+  if (logs.length > 2000) logs = logs.slice(-2000);
+}
+
+function dbg(msg) { if (config.debug) push('debug', msg); }
+
+function readLogFile(since, level, limit) {
+  const out = [];
+  try {
+    fs.mkdirSync(LOG_DIR, { recursive: true });
+    const days = fs.readdirSync(LOG_DIR).filter((f) => /^console-\d{4}-\d{2}-\d{2}\.log$/.test(f)).sort().slice(-3);
+    for (const f of days) {
+      const lines = fs.readFileSync(path.join(LOG_DIR, f), 'utf8').split('\n');
+      for (const line of lines) {
+        if (!line.trim()) continue;
+        const m = /^(.*?) \[(\w+)\] (.*)$/.exec(line);
+        if (!m) continue;
+        const t = Date.parse(m[1].replace(/\//g, '-')) || 0;
+        if (since && t <= since) continue;
+        if (level && level !== 'all' && m[2] !== level) continue;
+        out.push({ t: t, level: m[2], text: m[3] });
+      }
+    }
+  } catch (e) {}
+  return out.slice(-(limit || 200));
 }
 
 function runHexo(args) {
@@ -504,6 +538,122 @@ function listPages() {
   return out.sort(function (a, b) { return a.path.localeCompare(b.path); });
 }
 
+/* ---------- 回收站 ---------- */
+function listTrash() {
+  const out = [];
+  if (!fs.existsSync(TRASH_DIR)) return out;
+  const walk = (dir, prefix) => {
+    fs.readdirSync(dir, { withFileTypes: true }).forEach((e) => {
+      const full = path.join(dir, e.name);
+      const rel = prefix ? prefix + '/' + e.name : e.name;
+      if (e.isDirectory()) return walk(full, rel);
+      if (e.name === 'meta.json') return;
+      let meta = null;
+      const side = path.join(dir, 'meta.json');
+      if (fs.existsSync(side)) { try { meta = JSON.parse(fs.readFileSync(side, 'utf8')); } catch (err) {} }
+      const st = fs.statSync(full);
+      const legacyName = e.name.replace(/^\d{4}-\d{2}-\d{2}T[0-9-]+Z-/, '');
+      out.push({
+        id: rel,
+        name: meta && meta.original ? path.basename(meta.original) : legacyName,
+        original: meta && meta.original ? meta.original : (path.join(config.postsDir, legacyName).replace(/\\/g, '/')),
+        kind: meta && meta.kind ? meta.kind : 'post',
+        size: st.size,
+        deletedAt: st.mtime.toISOString()
+      });
+    });
+  };
+  try { walk(TRASH_DIR, ''); } catch (e) {}
+  return out.sort((a, b) => b.deletedAt.localeCompare(a.deletedAt));
+}
+
+function trashRestore(id) {
+  const from = path.join(TRASH_DIR, String(id).replace(/\//g, path.sep));
+  if (!fs.existsSync(from)) throw new Error('回收站里没有这个文件');
+  const dir = path.dirname(from);
+  let meta = null;
+  try { meta = JSON.parse(fs.readFileSync(path.join(dir, 'meta.json'), 'utf8')); } catch (e) {}
+  let targetRel = meta && meta.original ? meta.original : null;
+  if (!targetRel) {
+    // 兼容旧格式：2026-01-01T00-00-00-000Z-文件名.md
+    const base = path.basename(from).replace(/^\d{4}-\d{2}-\d{2}T[0-9-]+Z-/, '');
+    targetRel = path.join(config.postsDir, base);
+  }
+  const dest = path.join(BLOG, targetRel);
+  if (fs.existsSync(dest)) throw new Error('目标位置已存在同名文件：' + targetRel);
+  fs.mkdirSync(path.dirname(dest), { recursive: true });
+  fs.renameSync(from, dest);
+  try { fs.rmSync(path.join(dir, 'meta.json'), { force: true }); } catch (e) {}
+  push('ok', '已从回收站恢复：' + targetRel);
+  return targetRel;
+}
+
+function trashDelete(id) {
+  const full = path.join(TRASH_DIR, String(id).replace(/\//g, path.sep));
+  if (!fs.existsSync(full)) throw new Error('文件不存在');
+  fs.rmSync(full, { force: true });
+  push('warn', '已永久删除：' + id);
+  return true;
+}
+
+/* ---------- 部署历史 ---------- */
+function deployRepo() { return path.join(BLOG, '.deploy_git'); }
+
+function deployHistory(limit) {
+  const repo = deployRepo();
+  if (!fs.existsSync(path.join(repo, '.git'))) return [];
+  const r = spawnSync('git', ['log', '--date=iso', '--pretty=format:%h|%ad|%s', '-' + (limit || 30)], { cwd: repo, encoding: 'utf8', windowsHide: true });
+  if (r.status !== 0) return [];
+  return String(r.stdout || '').trim().split('\n').filter(Boolean).map((line) => {
+    const parts = line.split('|');
+    return { sha: parts[0], date: parts[1], message: parts.slice(2).join('|') };
+  });
+}
+
+function restoreDeploy(sha) {
+  const repo = deployRepo();
+  if (!fs.existsSync(path.join(repo, '.git'))) throw new Error('找不到 .deploy_git，无法恢复');
+  if (!/^[0-9a-f]{7,40}$/i.test(String(sha))) throw new Error('版本号不合法');
+  const r = spawnSync('git', ['reset', '--hard', sha], { cwd: repo, encoding: 'utf8', windowsHide: true });
+  if (r.status !== 0) throw new Error('git reset 失败：' + (r.stderr || ''));
+  push('ok', '部署仓库已切换到 ' + sha + '，正在推送…');
+  const p = spawnSync('git', ['push', '-f', 'origin', 'HEAD:gh-pages'], { cwd: repo, encoding: 'utf8', windowsHide: true });
+  if (p.status !== 0) throw new Error('推送失败：' + (p.stderr || ''));
+  lastDeploy = new Date().toLocaleString('zh-CN') + '（恢复 ' + sha + '）';
+  push('ok', '已恢复到版本 ' + sha + '，等待 GitHub Pages 重新构建');
+  return true;
+}
+
+/* ---------- 配置 ---------- */
+function saveConfig(patch) {
+  const next = Object.assign({}, JSON.parse(fs.existsSync(CONFIG_PATH) ? fs.readFileSync(CONFIG_PATH, 'utf8') : '{}'), patch || {});
+  fs.writeFileSync(CONFIG_PATH, JSON.stringify(next, null, 2) + '\n', 'utf8');
+  push('ok', '配置已保存，重启后生效');
+  return next;
+}
+
+function pickDirectory() {
+  const ps = [
+    'Add-Type -AssemblyName System.Windows.Forms;',
+    '$d = New-Object System.Windows.Forms.FolderBrowserDialog;',
+    '$d.Description = "选择 Hexo 博客根目录（包含 _config.yml）";',
+    '$d.ShowNewFolderButton = $false;',
+    'if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { $d.SelectedPath }'
+  ].join(' ');
+  const r = spawnSync('powershell', ['-NoProfile', '-STA', '-Command', ps], { encoding: 'utf8', windowsHide: true, timeout: 300000 });
+  return String(r.stdout || '').trim();
+}
+
+function restartSelf() {
+  setTimeout(() => {
+    try {
+      const child = spawn(process.execPath, [__filename], { cwd: ROOT, detached: true, stdio: 'ignore', windowsHide: true });
+      child.unref();
+    } catch (e) {}
+    process.exit(0);
+  }, 400);
+}
+
 /* ---------- 设置（主题 _config.yml）---------- */
 function themeConfigPath() { return path.join(BLOG, config.themeConfig); }
 
@@ -625,8 +775,12 @@ const routes = {
     const p = postPath(input.file);
     backupFile(p.full);
     fs.writeFileSync(p.full, String(input.content || ''), 'utf8');
-    const commit = input.commit === false ? { ok: true, reason: 'skipped' } : commitPaths('post: 更新《' + p.name + '》', [path.join(config.postsDir, p.name)]);
-    if (commit.hash) push('ok', '已保存并提交 ' + p.name);
+    savedAt = Date.now();
+    const auto = input.auto === true;
+    const commit = auto || input.commit === false ? { ok: true, reason: 'skipped' } : commitPaths('post: 更新《' + p.name + '》', [path.join(config.postsDir, p.name)]);
+    if (auto) push('autosave', '自动保存 ' + p.name);
+    else if (commit.hash) push('ok', '已保存并提交 ' + p.name);
+    dbg('save ' + p.name + ' (' + String(input.content || '').length + ' 字节, auto=' + auto + ')');
     send(res, 200, { ok: true, file: p.name, git: commit, state: gitState() });
   },
   'POST /api/meta': async (req, res) => {
@@ -664,12 +818,118 @@ const routes = {
     const input = await readBody(req);
     const p = postPath(input.file);
     if (!fs.existsSync(p.full)) return send(res, 404, { error: '文件不存在' });
-    fs.mkdirSync(TRASH_DIR, { recursive: true });
     const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-    fs.renameSync(p.full, path.join(TRASH_DIR, stamp + '-' + p.name));
+    const dir = path.join(TRASH_DIR, stamp);
+    fs.mkdirSync(dir, { recursive: true });
+    const original = path.join(config.postsDir, p.name).replace(/\\/g, '/');
+    fs.renameSync(p.full, path.join(dir, p.name));
+    fs.writeFileSync(path.join(dir, 'meta.json'), JSON.stringify({ original: original, kind: input.kind || 'post', deletedAt: new Date().toISOString() }, null, 2), 'utf8');
     commitPaths('post: 删除《' + p.name + '》（已移入 _trash）', [config.postsDir]);
-    push('ok', '已移入 _trash：' + p.name);
+    push('ok', '已移入回收站：' + p.name);
     send(res, 200, { ok: true, state: gitState() });
+  },
+  'GET /api/config/full': (req, res) => send(res, 200, {
+    config: config, blogDir: BLOG, setupRequired: !fs.existsSync(path.join(BLOG, '_config.yml')),
+    hexoExists: fs.existsSync(HEXO_CLI), trash: fs.existsSync(TRASH_DIR)
+  }),
+  'POST /api/config/save': async (req, res) => {
+    const input = await readBody(req);
+    const patch = {};
+    ['blogDir', 'port', 'siteUrl', 'previewPort', 'autoSaveMs', 'debug', 'imageRepo', 'imageBranch', 'imageDir', 'defaultCover'].forEach((k) => {
+      if (input[k] !== undefined) patch[k] = input[k];
+    });
+    if (patch.blogDir) {
+      const dir = path.resolve(String(patch.blogDir));
+      if (!fs.existsSync(path.join(dir, '_config.yml'))) return send(res, 400, { error: '该目录下没有 _config.yml，不是 Hexo 博客根目录' });
+      patch.blogDir = dir;
+    }
+    saveConfig(patch);
+    send(res, 200, { ok: true, restarting: true });
+    restartSelf();
+  },
+  'POST /api/pick-directory': (req, res) => {
+    try {
+      const dir = pickDirectory();
+      send(res, 200, { ok: !!dir, path: dir });
+    } catch (e) { send(res, 500, { error: e.message }); }
+  },
+  'POST /api/restart': (req, res) => { send(res, 200, { ok: true }); restartSelf(); },
+  'GET /api/page/meta': (req, res, url) => {
+    try {
+      const p = pagePath(url.searchParams.get('path'));
+      if (!fs.existsSync(p)) return send(res, 404, { error: '页面不存在' });
+      const fm = parseFrontMatter(fs.readFileSync(p, 'utf8'));
+      send(res, 200, {
+        meta: {
+          title: fm.data.title || '',
+          date: fm.data.date || '',
+          description: fm.data.description || '',
+          layout: fm.data.layout || '',
+          type: fm.data.type || '',
+          template: fm.data.template || '',
+          password: fm.data.password || '',
+          cover: fm.data.cover || ''
+        }
+      });
+    } catch (e) { send(res, 400, { error: e.message }); }
+  },
+  'POST /api/page/meta': async (req, res) => {
+    const input = await readBody(req);
+    try {
+      const p = pagePath(input.path);
+      if (!fs.existsSync(p)) return send(res, 404, { error: '页面不存在' });
+      const fields = input.fields || {};
+      const next = setFrontMatter(fs.readFileSync(p, 'utf8'), {
+        title: fields.title,
+        date: fields.date,
+        description: fields.description,
+        layout: fields.layout,
+        type: fields.type,
+        template: fields.template,
+        password: fields.password,
+        cover: fields.cover
+      });
+      backupFile(p);
+      fs.writeFileSync(p, next, 'utf8');
+      const commit = commitPaths('page: 修改 ' + input.path + ' 的元信息', [path.join('source', input.path)]);
+      push('ok', '页面元信息已保存 ' + input.path);
+      send(res, 200, { ok: true, content: next, git: commit });
+    } catch (e) { send(res, 400, { error: e.message }); }
+  },
+  'GET /api/trash': (req, res) => {
+    try { send(res, 200, { items: listTrash() }); }
+    catch (e) { send(res, 500, { error: e.message }); }
+  },
+  'POST /api/trash/restore': async (req, res) => {
+    const input = await readBody(req);
+    try {
+      const restored = trashRestore(input.id);
+      commitPaths('restore: 从回收站恢复 ' + restored, null);
+      send(res, 200, { ok: true, restored: restored });
+    } catch (e) { send(res, 400, { error: e.message }); }
+  },
+  'POST /api/trash/delete': async (req, res) => {
+    const input = await readBody(req);
+    try { trashDelete(input.id); send(res, 200, { ok: true }); }
+    catch (e) { send(res, 400, { error: e.message }); }
+  },
+  'GET /api/deploy/history': (req, res, url) => {
+    try { send(res, 200, { items: deployHistory(Number(url.searchParams.get('limit')) || 30) }); }
+    catch (e) { send(res, 500, { error: e.message }); }
+  },
+  'POST /api/deploy/restore': async (req, res) => {
+    const input = await readBody(req);
+    try { restoreDeploy(String(input.sha || '')); send(res, 200, { ok: true }); }
+    catch (e) { send(res, 400, { error: e.message }); }
+  },
+  'GET /api/logs': (req, res, url) => {
+    const since = Number(url.searchParams.get('since')) || 0;
+    const level = url.searchParams.get('level') || 'all';
+    const limit = Number(url.searchParams.get('limit')) || 300;
+    const fromMemory = logs.filter((l) => (!since || l.t > since) && (level === 'all' || l.level === level));
+    const fromFile = since ? [] : readLogFile(0, level, limit);
+    const merged = (fromMemory.length ? fromMemory : fromFile).slice(-limit);
+    send(res, 200, { items: merged, seq: seq, savedAt: savedAt });
   },
   'GET /api/images': async (req, res, url) => {
     try {

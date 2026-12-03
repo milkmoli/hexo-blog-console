@@ -197,9 +197,11 @@ input.f:focus{border-color:var(--faint)}
     </div>
     <button class="nav on" data-page="posts"><svg class="i"><use href="#i-file"/></svg>文章</button>
     <button class="nav" data-page="pages"><svg class="i"><use href="#i-file"/></svg>页面</button>
+    <button class="nav" data-page="trash"><svg class="i"><use href="#i-trash"/></svg>回收站</button>
     <button class="nav" data-page="media"><svg class="i"><use href="#i-image"/></svg>图库</button>
     <button class="nav" data-page="deploy"><svg class="i"><use href="#i-upload"/></svg>部署</button>
     <button class="nav" data-page="settings"><svg class="i"><use href="#i-sliders"/></svg>设置</button>
+    <button class="nav" data-page="config"><svg class="i"><use href="#i-terminal"/></svg>配置</button>
     <div class="rail-sep"></div>
     <div class="rail-foot">
       <button class="nav" id="btnTheme"><svg class="i" id="themeIcon"><use href="#i-moon"/></svg><span id="themeText">深色</span></button>
@@ -266,9 +268,23 @@ input.f:focus{border-color:var(--faint)}
             <span class="sub" id="pageInfo"></span>
             <span class="grow"></span>
             <span class="sub" id="pageCounter"></span>
+            <button class="btn sm" id="btnPageMeta"><svg class="i"><use href="#i-sliders"/></svg>元信息</button>
+            <button class="btn sm" id="btnPagePreview"><svg class="i"><use href="#i-file"/></svg>预览</button>
             <button class="btn sm" id="btnPageSave"><svg class="i"><use href="#i-save"/></svg>保存</button>
           </div>
-          <div class="panes"><textarea id="pageContent" spellcheck="false" placeholder="选择左侧页面"></textarea></div>
+          <div class="meta-grid hidden" id="pageMetaPanel">
+            <div><label class="f">标题</label><input class="f" id="pTitle"></div>
+            <div><label class="f">日期</label><input class="f" id="pDate"></div>
+            <div><label class="f">layout</label><input class="f" id="pLayout" placeholder="about / default"></div>
+            <div><label class="f">type / template</label><input class="f" id="pTemplate" placeholder="links / bookmarks"></div>
+            <div><label class="f">密码（加密页）</label><input class="f" id="pPassword"></div>
+            <div><label class="f">封面</label><input class="f" id="pCover"></div>
+            <div class="full"><label class="f">描述</label><input class="f" id="pDesc"></div>
+          </div>
+          <div class="panes">
+            <textarea id="pageContent" spellcheck="false" placeholder="选择左侧页面"></textarea>
+            <div class="preview hidden" id="pagePreviewPane"><div class="markdown-body" id="pagePreviewBody"></div></div>
+          </div>
         </div>
       </div>
     </section>
@@ -321,9 +337,57 @@ input.f:focus{border-color:var(--faint)}
         <div class="card stat"><div class="k">源码版本</div><div class="v" id="statGit">-</div><div class="d" id="statGitSub">-</div></div>
         <div class="card stat"><div class="k">站点地址</div><div class="v" id="statSite" style="font-size:13px">-</div><div class="d">GitHub Pages</div></div>
       </div>
+      <div class="card" style="margin-top:14px">
+        <div class="card-h" style="padding:9px 14px"><svg class="i"><use href="#i-git"/></svg>部署历史<span class="grow"></span><button class="btn sm" id="btnHistoryReload"><svg class="i"><use href="#i-refresh"/></svg>刷新</button></div>
+        <div class="rows" id="historyList" style="max-height:240px;overflow:auto"></div>
+      </div>
       <div class="card log-card">
-        <div class="card-h" style="padding:9px 14px"><svg class="i"><use href="#i-terminal"/></svg>运行日志<span class="grow"></span><button class="btn sm" id="btnClearLog">清空</button></div>
+        <div class="card-h" style="padding:9px 14px"><svg class="i"><use href="#i-terminal"/></svg>运行日志
+          <select id="logLevel" class="f" style="width:108px;height:26px;margin-left:10px">
+            <option value="all">全部</option>
+            <option value="debug">debug</option>
+            <option value="autosave">自动保存</option>
+            <option value="ok">成功</option>
+            <option value="warn">警告</option>
+            <option value="err">错误</option>
+          </select>
+          <span class="grow"></span>
+          <button class="btn sm" id="btnLogHistory"><svg class="i"><use href="#i-refresh"/></svg>载入历史</button>
+          <button class="btn sm" id="btnClearLog">清空</button>
+        </div>
         <div class="log" id="log"></div>
+      </div>
+    </section>
+
+    <section class="page hidden" id="pageTrash">
+      <div class="card">
+        <div class="card-h" style="padding:9px 14px"><svg class="i"><use href="#i-trash"/></svg>回收站<span class="grow"></span><button class="btn sm" id="btnTrashReload"><svg class="i"><use href="#i-refresh"/></svg>刷新</button></div>
+        <div class="rows" id="trashList"></div>
+      </div>
+    </section>
+
+    <section class="page hidden" id="pageConfig">
+      <div class="card" style="max-width:760px">
+        <div class="card-h"><svg class="i"><use href="#i-terminal"/></svg>博客目录与运行配置</div>
+        <div class="card-b">
+          <div class="field"><label class="f">Hexo 博客根目录（包含 _config.yml）</label>
+            <div class="row"><input class="f" id="cfgBlogDir" placeholder="例如 D:\my-blog"><button class="btn sm" id="btnPickDir"><svg class="i"><use href="#i-file"/></svg>选择目录</button></div>
+          </div>
+          <div class="row" style="display:flex;gap:12px">
+            <div class="field" style="flex:1"><label class="f">控制台端口</label><input class="f" id="cfgPort" placeholder="4180"></div>
+            <div class="field" style="flex:1"><label class="f">本地预览端口</label><input class="f" id="cfgPreviewPort" placeholder="4000"></div>
+          </div>
+          <div class="field"><label class="f">站点地址</label><input class="f" id="cfgSiteUrl" placeholder="https://example.github.io/"></div>
+          <div class="row" style="display:flex;gap:12px">
+            <div class="field" style="flex:1"><label class="f">自动保存间隔（毫秒）</label><input class="f" id="cfgAutoSave"></div>
+            <div class="field" style="flex:1;display:flex;align-items:flex-end"><label style="display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted)"><input type="checkbox" id="cfgDebug"> 输出 debug 日志</label></div>
+          </div>
+          <div class="copy" id="cfgStatus" style="margin-top:6px"></div>
+        </div>
+        <div class="pf">
+          <button class="btn sm" id="btnRestart">仅重启</button>
+          <button class="btn sm primary" id="btnConfigSave"><svg class="i"><use href="#i-save"/></svg>保存并重启</button>
+        </div>
       </div>
     </section>
   </div>
@@ -399,7 +463,9 @@ function setPage(page) {
   $('pageDeploy').classList.toggle('hidden', page !== 'deploy');
   $('pagePages').classList.toggle('hidden', page !== 'pages');
   $('pageSettings').classList.toggle('hidden', page !== 'settings');
-  $('pageTitle').textContent = { posts:'文章', pages:'页面', media:'图库', deploy:'部署', settings:'设置' }[page] || '';
+  $('pageTrash').classList.toggle('hidden', page !== 'trash');
+  $('pageConfig').classList.toggle('hidden', page !== 'config');
+  $('pageTitle').textContent = { posts:'文章', pages:'页面', media:'图库', deploy:'部署', settings:'设置', trash:'回收站', config:'配置' }[page] || '';
   if (page === 'posts') {
     $('pageSub').textContent = '共 ' + state.posts.length + ' 篇';
     $('headActions').innerHTML = '<button class="btn primary" id="btnNew"><svg class="i"><use href="#i-plus"/></svg>新建文章</button>';
@@ -421,11 +487,20 @@ function setPage(page) {
     $('headActions').innerHTML = '<button class="btn" id="btnSettingsReload"><svg class="i"><use href="#i-refresh"/></svg>重新读取</button>';
     $('btnSettingsReload').onclick = loadSettings;
     loadSettings();
-  } else {
+  } else if (page === 'trash') {
+    $('pageSub').textContent = '已删除的文章与页面，可恢复';
+    $('headActions').innerHTML = '';
+    loadTrash();
+  } else if (page === 'config') {
+    $('pageSub').textContent = '博客目录、端口与调试选项';
+    $('headActions').innerHTML = '';
+    loadConfigPage();
+  } else if (page === 'deploy') {
     $('pageSub').textContent = '构建并发布到 GitHub Pages';
     $('headActions').innerHTML = '<button class="btn" id="btnPreview"><svg class="i" id="prevIcon"><use href="#i-play"/></svg><span id="prevText">本地预览</span></button><button class="btn primary" id="btnPublish"><svg class="i"><use href="#i-upload"/></svg>发布上线</button>';
     $('btnPreview').onclick = togglePreview;
     $('btnPublish').onclick = publish;
+    loadHistory();
   }
 }
 
@@ -460,7 +535,7 @@ function renderPreview() { postJSON('/api/render', { text: $('content').value })
 function save(opts) {
   opts = opts || {};
   if (!state.file) { toast('先选择或新建文章', 'err'); return Promise.resolve(); }
-  return postJSON('/api/save', { file: state.file, content: $('content').value, commit: opts.commit !== false }).then(function (j) {
+  return postJSON('/api/save', { file: state.file, content: $('content').value, commit: opts.commit !== false, auto: opts.auto === true }).then(function (j) {
     state.dirty = false;
     if (opts.commit === false) { $('autosave').textContent = '已自动保存 ' + new Date().toLocaleTimeString('zh-CN'); return j; }
     var c = j.git;
@@ -502,7 +577,137 @@ function openPage(pg) {
     $('pageInfo').textContent = pg.type || '';
     $('pageCounter').textContent = j.content.replace(/\s/g, '').length + ' 字';
     renderPages();
+    loadPageMeta(pg.path);
+    var pv = $('pagePreviewPane');
+    if (pv && !pv.classList.contains('hidden')) renderPagePreview();
   }).catch(function (e) { toast('打开失败：' + e.message, 'err'); });
+}
+
+function loadPageMeta(rel) {
+  api('/api/page/meta?path=' + encodeURIComponent(rel)).then(function (j) {
+    var m = j.meta || {};
+    $('pTitle').value = m.title || '';
+    $('pDate').value = m.date || '';
+    $('pDesc').value = m.description || '';
+    $('pLayout').value = m.layout || '';
+    $('pTemplate').value = m.template || m.type || '';
+    $('pPassword').value = m.password || '';
+    $('pCover').value = m.cover || '';
+  }).catch(function () {});
+}
+
+function savePageMeta() {
+  if (!state.pageFile) return toast('先选择页面', 'err');
+  postJSON('/api/page/meta', {
+    path: state.pageFile,
+    fields: {
+      title: $('pTitle').value, date: $('pDate').value, description: $('pDesc').value,
+      layout: $('pLayout').value, template: $('pTemplate').value,
+      password: $('pPassword').value, cover: $('pCover').value
+    }
+  }).then(function (j) {
+    $('pageContent').value = j.content;
+    toast('页面元信息已保存', 'ok');
+    loadPages();
+  }).catch(function (e) { toast('保存失败：' + e.message, 'err'); });
+}
+
+function renderPagePreview() {
+  postJSON('/api/render', { text: $('pageContent').value }).then(function (j) {
+    $('pagePreviewBody').innerHTML = j.html;
+  }).catch(function (e) { toast('预览失败：' + e.message, 'err'); });
+}
+
+/* ---------- 回收站 ---------- */
+function loadTrash() {
+  api('/api/trash').then(function (j) {
+    var box = $('trashList');
+    box.innerHTML = '';
+    if (!j.items.length) {
+      var e = el('div', '', '回收站是空的'); e.style.cssText = 'padding:20px;color:var(--faint);font-size:12px;text-align:center';
+      box.appendChild(e); return;
+    }
+    j.items.forEach(function (it) {
+      var row = el('div', 'row-item');
+      row.innerHTML = '<span class="badge">' + (it.kind === 'page' ? 'PAGE' : 'MD') + '</span>' +
+        '<span class="nm">' + esc(it.name) + '<span style="color:var(--faint)"> ← ' + esc(it.original) + '</span></span>' +
+        '<span class="sz">' + fmtSize(it.size) + '</span>' +
+        '<button class="btn sm" data-act="restore">恢复</button> ' +
+        '<button class="btn sm danger" data-act="delete">彻底删除</button>';
+      row.querySelector('[data-act=restore]').onclick = function (ev) {
+        ev.stopPropagation();
+        postJSON('/api/trash/restore', { id: it.id }).then(function (r) { toast('已恢复到 ' + r.restored, 'ok'); loadTrash(); loadPosts(); loadPages(); })
+          .catch(function (e) { toast('恢复失败：' + e.message, 'err'); });
+      };
+      row.querySelector('[data-act=delete]').onclick = function (ev) {
+        ev.stopPropagation();
+        if (!confirm('永久删除「' + it.name + '」？不可恢复。')) return;
+        postJSON('/api/trash/delete', { id: it.id }).then(function () { toast('已删除', 'ok'); loadTrash(); })
+          .catch(function (e) { toast('删除失败：' + e.message, 'err'); });
+      };
+      box.appendChild(row);
+    });
+  }).catch(function (e) { toast('回收站读取失败：' + e.message, 'err'); });
+}
+
+/* ---------- 部署历史 ---------- */
+function loadHistory() {
+  api('/api/deploy/history?limit=30').then(function (j) {
+    var box = $('historyList');
+    box.innerHTML = '';
+    if (!j.items.length) {
+      var e = el('div', '', '还没有部署记录'); e.style.cssText = 'padding:16px;color:var(--faint);font-size:12px';
+      box.appendChild(e); return;
+    }
+    j.items.forEach(function (it, idx) {
+      var row = el('div', 'row-item');
+      row.innerHTML = '<span class="badge">' + esc(it.sha.slice(0, 6)) + '</span>' +
+        '<span class="nm">' + esc(it.message) + '</span>' +
+        '<span class="dir">' + esc(it.date) + '</span>' +
+        (idx === 0 ? '<span class="sz">当前</span>' : '<button class="btn sm" data-sha="' + esc(it.sha) + '">恢复</button>');
+      var btn = row.querySelector('button[data-sha]');
+      if (btn) btn.onclick = function (ev) {
+        ev.stopPropagation();
+        if (!confirm('把线上站点恢复到 ' + it.sha + '（' + it.date + '）？\n会覆盖 gh-pages 分支。')) return;
+        btn.disabled = true; btn.textContent = '恢复中';
+        postJSON('/api/deploy/restore', { sha: it.sha })
+          .then(function () { toast('已恢复到 ' + it.sha + '，等待 Pages 构建', 'ok'); loadHistory(); })
+          .catch(function (e) { btn.disabled = false; btn.textContent = '恢复'; toast('恢复失败：' + e.message, 'err'); });
+      };
+      box.appendChild(row);
+    });
+  }).catch(function (e) { toast('历史读取失败：' + e.message, 'err'); });
+}
+
+/* ---------- 配置 ---------- */
+function loadConfigPage() {
+  api('/api/config/full').then(function (j) {
+    var c = j.config || {};
+    $('cfgBlogDir').value = c.blogDir || '';
+    $('cfgPort').value = c.port || 4180;
+    $('cfgPreviewPort').value = c.previewPort || 4000;
+    $('cfgSiteUrl').value = c.siteUrl || '';
+    $('cfgAutoSave').value = c.autoSaveMs || 4000;
+    $('cfgDebug').checked = !!c.debug;
+    $('cfgStatus').textContent = j.setupRequired
+      ? '⚠ 当前目录不是 Hexo 博客根目录，请先选择正确的目录'
+      : '✓ 已识别博客目录：' + j.blogDir + '（hexo-cli ' + (j.hexoExists ? '存在' : '缺失') + '）';
+  }).catch(function (e) { toast('配置读取失败：' + e.message, 'err'); });
+}
+
+function saveConfigPage() {
+  var patch = {
+    blogDir: $('cfgBlogDir').value.trim(),
+    port: Number($('cfgPort').value) || 4180,
+    previewPort: Number($('cfgPreviewPort').value) || 4000,
+    siteUrl: $('cfgSiteUrl').value.trim(),
+    autoSaveMs: Number($('cfgAutoSave').value) || 4000,
+    debug: $('cfgDebug').checked
+  };
+  postJSON('/api/config/save', patch).then(function () {
+    toast('已保存，正在重启控制台…', 'ok');
+    setTimeout(function () { location.reload(); }, 1800);
+  }).catch(function (e) { toast('保存失败：' + e.message, 'err'); });
 }
 
 /* 设置 */
@@ -757,7 +962,17 @@ function publish() {
   var go = state.dirty ? save() : Promise.resolve();
   go.then(function () { state.publishing = true; setPage('deploy'); postJSON('/api/publish').catch(function (e) { state.publishing = false; toast(e.message, 'err'); }); });
 }
-function appendLog(line) { var b = $('log'); var e = el('div', 'l ' + (line.level || '')); e.textContent = line.text; b.appendChild(e); b.scrollTop = b.scrollHeight; }
+function logLevel() { var sel = $('logLevel'); return sel ? sel.value : 'all'; }
+function appendLog(line) {
+  var lv = logLevel();
+  if (lv !== 'all' && line.level !== lv) return;
+  var b = $('log');
+  if (!b) return;
+  var e = el('div', 'l ' + (line.level || ''));
+  e.textContent = line.text;
+  b.appendChild(e);
+  b.scrollTop = b.scrollHeight;
+}
 function poll() {
   api('/api/state').then(function (s) {
     if (s.publish && s.publish.running) { $('statDeploySub').textContent = phases[s.publish.phase] || '处理中'; }
@@ -786,11 +1001,45 @@ $('btnMediaLayout').onclick = function () {
   renderMedia();
 };
 $('btnClearLog').onclick = function () { $('log').innerHTML = ''; };
+$('btnPageMeta').onclick = function () { $('pageMetaPanel').classList.toggle('hidden'); };
+$('btnPagePreview').onclick = function () {
+  var p = $('pagePreviewPane');
+  p.classList.toggle('hidden');
+  if (!p.classList.contains('hidden')) renderPagePreview();
+};
+$('btnTrashReload').onclick = loadTrash;
+$('btnHistoryReload').onclick = loadHistory;
+$('btnLogHistory').onclick = function () {
+  api('/api/logs?limit=300&level=' + encodeURIComponent(logLevel())).then(function (j) {
+    $('log').innerHTML = '';
+    j.items.forEach(function (it) { appendLog({ level: it.level, text: it.text }); });
+    toast('已载入 ' + j.items.length + ' 条历史日志', 'ok');
+  }).catch(function (e) { toast('读取日志失败：' + e.message, 'err'); });
+};
+$('logLevel').onchange = function () { $('log').innerHTML = ''; };
+$('btnPickDir').onclick = function () {
+  toast('请在弹窗中选择博客目录…');
+  postJSON('/api/pick-directory', {}).then(function (j) {
+    if (j.path) { $('cfgBlogDir').value = j.path; toast('已选择：' + j.path, 'ok'); }
+  }).catch(function (e) { toast('选择失败：' + e.message, 'err'); });
+};
+$('btnConfigSave').onclick = saveConfigPage;
+$('btnRestart').onclick = function () {
+  if (!confirm('重启控制台？页面会短暂断开。')) return;
+  postJSON('/api/restart', {}).then(function () { setTimeout(function () { location.reload(); }, 1500); });
+};
 $('btnPageSave').onclick = function () {
   if (!state.pageFile) return toast('先选择一个页面', 'err');
   postJSON('/api/page/save', { path: state.pageFile, content: $('pageContent').value })
     .then(function () { toast('页面已保存', 'ok'); loadPages(); })
     .catch(function (e) { toast('保存失败：' + e.message, 'err'); });
+};
+
+$('pageContent').oninput = function () {
+  $('pageCounter').textContent = $('pageContent').value.replace(/\s/g, '').length + ' 字';
+  if (!$('pagePreviewPane').classList.contains('hidden')) {
+    clearTimeout(window._prt); window._prt = setTimeout(renderPagePreview, 350);
+  }
 };
 
 $('btnSettingsSave').onclick = function () {
@@ -829,7 +1078,7 @@ $('content').oninput = function () {
   if (!$('previewPane').classList.contains('hidden')) { clearTimeout(window._rt); window._rt = setTimeout(renderPreview, 350); }
   $('autosave').textContent = '未保存';
   clearTimeout(state.autoTimer);
-  state.autoTimer = setTimeout(function () { if (state.dirty) save({ commit:false }); }, state.config.autoSaveMs || 4000);
+  state.autoTimer = setTimeout(function () { if (state.dirty) save({ commit: false, auto: true }); }, state.config.autoSaveMs || 4000);
 };
 function openNew() {
   var n = new Date(), p = function (x) { return (x < 10 ? '0' : '') + x; };
@@ -907,12 +1156,21 @@ try {
   if (ml) state.mediaLayout = ml;
 } catch (e) {}
 
-api('/api/config').then(function (c) {
-  state.config = c;
-  document.title = '博客控制台 · ' + (c.siteUrl || c.blogDir || '');
-  $('statSite').textContent = c.siteUrl || '-';
-  loadPosts().then(function () { setPage('posts'); if (state.posts[0]) openPost(state.posts[0].file); });
-  loadImages();
+api('/api/config/full').then(function (full) {
+  if (full.setupRequired) {
+    setPage('config');
+    toast('请先选择 Hexo 博客根目录', 'err');
+    return;
+  }
+  api('/api/config').then(function (c) {
+    state.config = c;
+    document.title = '博客控制台 · ' + (c.siteUrl || c.blogDir || '');
+    $('statSite').textContent = c.siteUrl || '-';
+    loadPosts().then(function () { setPage('posts'); if (state.posts[0]) openPost(state.posts[0].file); });
+    loadImages();
+  });
+}).catch(function () {
+  toast('无法连接控制台服务', 'err');
 });
 setInterval(poll, 1200);
 poll();
