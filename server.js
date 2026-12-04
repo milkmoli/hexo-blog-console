@@ -358,6 +358,14 @@ async function doPublish() {
   } catch (e) {
     publish.phase = 'error';
     push('err', '发布中断：' + e.message);
+    if (/generate/i.test(e.message)) {
+      const bad = scanTagProblems();
+      if (bad.length) {
+        bad.forEach((b) => push('err', '标签未闭合：' + b.file + '（' + b.problems.join('，') + '）'));
+      } else {
+        push('warn', '没有发现未闭合标签，请检查 front-matter 或主题配置');
+      }
+    }
   } finally {
     publish.running = false;
     setTimeout(() => { publish.phase = 'idle'; }, 6000);
@@ -536,6 +544,37 @@ function listPages() {
     });
   })(base, '');
   return out.sort(function (a, b) { return a.path.localeCompare(b.path); });
+}
+
+/* ---------- 标签闭合检查 ---------- */
+const TAG_PAIRS = ['tabs', 'grid', 'note', 'codeblock', 'raw', 'blockquote', 'mermaid', 'timeline', 'gallery', 'pdf', 'quiz'];
+
+function checkTags(text) {
+  const problems = [];
+  TAG_PAIRS.forEach((tag) => {
+    const open = (text.match(new RegExp('\\{%-?\\s*' + tag + '(?![a-zA-Z])', 'g')) || []).length;
+    const close = (text.match(new RegExp('\\{%-?\\s*end' + tag + '(?![a-zA-Z])', 'g')) || []).length;
+    if (open !== close) problems.push(tag + ' 开 ' + open + ' / 合 ' + close);
+  });
+  return problems;
+}
+
+function scanTagProblems() {
+  const bad = [];
+  const walk = (dir, prefix) => {
+    fs.readdirSync(dir, { withFileTypes: true }).forEach((e) => {
+      const full = path.join(dir, e.name);
+      const rel = prefix ? prefix + '/' + e.name : e.name;
+      if (e.isDirectory()) {
+        if (!/^(node_modules|\.git|public|_trash)$/.test(e.name)) walk(full, rel);
+      } else if (e.name.endsWith('.md')) {
+        const problems = checkTags(fs.readFileSync(full, 'utf8'));
+        if (problems.length) bad.push({ file: 'source/' + rel, problems: problems });
+      }
+    });
+  };
+  try { walk(path.join(BLOG, 'source'), ''); } catch (e) {}
+  return bad;
 }
 
 /* ---------- 回收站 ---------- */
@@ -786,8 +825,10 @@ const routes = {
     const commit = auto || input.commit === false ? { ok: true, reason: 'skipped' } : commitPaths('post: 更新《' + p.name + '》', [path.join(config.postsDir, p.name)]);
     if (auto) push('autosave', '自动保存 ' + p.name);
     else if (commit.hash) push('ok', '已保存并提交 ' + p.name);
+    const tagProblems = checkTags(String(input.content || ''));
+    if (tagProblems.length) push('warn', p.name + ' 存在未闭合标签：' + tagProblems.join('，') + ' —— 会导致 generate 失败');
     dbg('save ' + p.name + ' (' + String(input.content || '').length + ' 字节, auto=' + auto + ')');
-    send(res, 200, { ok: true, file: p.name, git: commit, state: gitState() });
+    send(res, 200, { ok: true, file: p.name, git: commit, state: gitState(), warnings: tagProblems });
   },
   'POST /api/meta': async (req, res) => {
     const input = await readBody(req);
@@ -902,6 +943,7 @@ const routes = {
       send(res, 200, { ok: true, content: next, git: commit });
     } catch (e) { send(res, 400, { error: e.message }); }
   },
+  'GET /api/validate': (req, res) => send(res, 200, { problems: scanTagProblems() }),
   'GET /api/trash': (req, res) => {
     try { send(res, 200, { items: listTrash() }); }
     catch (e) { send(res, 500, { error: e.message }); }
@@ -971,11 +1013,18 @@ const routes = {
     try {
       var rel = String(input.path || '');
       var p = pagePath(rel);
+      var problems = checkTags(String(input.content || ''));
+      if (problems.length) {
+        push('warn', '拒绝保存 ' + rel + '：标签未闭合（' + problems.join('，') + '）');
+        return send(res, 400, { error: '标签未闭合：' + problems.join('，') + '，请补全后再保存（否则发布时会失败）', warnings: problems });
+      }
       backupFile(p);
       fs.writeFileSync(p, String(input.content || ''), 'utf8');
       var commit = commitPaths('page: 更新 ' + rel, [path.join('source', rel)]);
+      var tagProblems = checkTags(String(input.content || ''));
+      if (tagProblems.length) push('warn', rel + ' 存在未闭合标签：' + tagProblems.join('，') + ' —— 会导致 generate 失败');
       push('ok', '页面已保存 ' + rel);
-      send(res, 200, { ok: true, git: commit });
+      send(res, 200, { ok: true, git: commit, warnings: tagProblems });
     } catch (e) { send(res, 400, { error: e.message }); }
   },
   'GET /api/settings': (req, res) => {

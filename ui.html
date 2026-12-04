@@ -537,6 +537,7 @@ function save(opts) {
   if (!state.file) { toast('先选择或新建文章', 'err'); return Promise.resolve(); }
   return postJSON('/api/save', { file: state.file, content: $('content').value, commit: opts.commit !== false, auto: opts.auto === true }).then(function (j) {
     state.dirty = false;
+    if (j.warnings && j.warnings.length) toast('警告：标签未闭合（' + j.warnings.join('，') + '），发布时会失败', 'err');
     if (opts.commit === false) { $('autosave').textContent = '已自动保存 ' + new Date().toLocaleTimeString('zh-CN'); return j; }
     var c = j.git;
     toast(c && c.hash ? '已保存并提交 ' + c.hash : (c && c.reason === 'no-repo' ? '已保存（未纳入 git）' : '已保存'), 'ok');
@@ -1031,7 +1032,11 @@ $('btnRestart').onclick = function () {
 $('btnPageSave').onclick = function () {
   if (!state.pageFile) return toast('先选择一个页面', 'err');
   postJSON('/api/page/save', { path: state.pageFile, content: $('pageContent').value })
-    .then(function () { toast('页面已保存', 'ok'); loadPages(); })
+    .then(function (j) {
+      if (j && j.warnings && j.warnings.length) toast('警告：标签未闭合（' + j.warnings.join('，') + '），发布时会失败', 'err');
+      else toast('页面已保存', 'ok');
+      loadPages();
+    })
     .catch(function (e) { toast('保存失败：' + e.message, 'err'); });
 };
 
