@@ -321,12 +321,28 @@ async function startPreview() {
   return false;
 }
 
+function probeSsh() {
+  try {
+    const r = spawnSync('ssh', ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', '-T', 'git@github.com'],
+      { encoding: 'utf8', timeout: 20000, windowsHide: true });
+    const out = String((r.stdout || '') + (r.stderr || '')).trim();
+    if (/successfully authenticated/i.test(out)) return 'SSH 可用，刚才可能是临时网络波动，直接重试即可';
+    if (/Permission denied \(publickey\)/i.test(out)) return '公钥未被 GitHub 接受：检查 ~/.ssh 下的公钥是否已添加到 GitHub 账号';
+    if (/kex_exchange_identification|Connection closed|Connection refused|timed out|Could not resolve/i.test(out) || !out)
+      return '连不上 github.com:22（常见于网络封锁）。把 ~/.ssh/config 里的 github.com 指向 ssh.github.com:443，或让 SSH 走本地代理';
+    return out.split('\n').slice(-1)[0];
+  } catch (e) {
+    return '无法执行 ssh 探测：' + e.message;
+  }
+}
+
 function deployHint() {
   const recent = logs.slice(-45).map((l) => l.text).join('\n');
   if (/SSL certificate problem/i.test(recent)) return '：TLS 证书校验失败。执行 git config --global http.sslBackend schannel 后重试';
   if (/RPC failed|Connection was reset|Send failure|hung up unexpectedly/i.test(recent)) return '：大文件推送被中途重置。建议把 deploy 的 repo 改成 SSH（git@github.com:...），或精简站点体积';
   if (/Authentication failed|403 Forbidden|could not read Username|could not read Password/i.test(recent)) return '：GitHub 凭据失效。检查 git credential，或改用 SSH 部署';
-  if (/ssh:|Permission denied \(publickey\)/i.test(recent)) return '：SSH 认证失败。确认 ssh -T git@github.com 能通，且公钥已加到 GitHub';
+  if (/ssh:|Permission denied \(publickey\)|kex_exchange_identification|Connection closed by|Connection timed out/i.test(recent))
+    return '：SSH 连接失败。诊断结果：' + probeSsh();
   if (!fs.existsSync(path.join(BLOG, 'node_modules', 'hexo-deployer-git'))) return '：没有安装 hexo-deployer-git，执行 npm i hexo-deployer-git';
   return '，请查看下方日志定位原因';
 }

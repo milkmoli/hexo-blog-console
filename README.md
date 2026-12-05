@@ -187,3 +187,21 @@ A: 不会。控制台只监听本机回环地址，除了你自己触发的 `hex
 ## 许可
 
 [MIT](LICENSE)
+
+## SSH 认证失败排障
+
+发布时报 `deploy 失败：SSH 连接失败` 时，先看控制台日志里的「诊断结果」：
+
+- **连不上 github.com:22**：多数是网络封锁。把 `~/.ssh/config` 改成走 `ssh.github.com:443`，必要时通过本地 HTTP 代理：
+
+```
+Host github.com
+  HostName ssh.github.com
+  Port 443
+  User git
+  ProxyCommand "C:/Program Files/nodejs/node.exe" "C:/Users/<你>/.ssh/proxy-connect.js" %h %p
+```
+
+  `proxy-connect.js` 是一个把 SSH 转成 HTTP CONNECT 隧道的小脚本（本仓库外，放在 `~/.ssh/`）。
+- **Permission denied (publickey)**：公钥没加到 GitHub，或 ssh-agent 没加载对应私钥。
+- **successfully authenticated 但仍失败**：临时网络波动，重试即可。
