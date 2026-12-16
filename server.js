@@ -1056,13 +1056,18 @@ const routes = {
   },
   'POST /api/images/delete': async (req, res) => {
     const input = await readBody(req);
-    if (!input.path) return send(res, 400, { error: '缺少图片路径' });
-    try {
-      await deleteImage(String(input.path));
-      send(res, 200, { ok: true });
-    } catch (e) {
-      send(res, 500, { error: e.message });
+    const paths = Array.isArray(input.paths) ? input.paths.map(String).filter(Boolean) : (input.path ? [String(input.path)] : []);
+    if (!paths.length) return send(res, 400, { error: '缺少图片路径' });
+    const results = [];
+    for (const rel of paths) {
+      try { await deleteImage(rel); results.push({ path: rel, ok: true }); }
+      catch (e) { results.push({ path: rel, ok: false, error: e.message }); }
     }
+    const deleted = results.filter((r) => r.ok).length;
+    const failed = results.length - deleted;
+    if (deleted) push('ok', '已删除 ' + deleted + ' 张图片' + (failed ? '，失败 ' + failed + ' 张' : ''));
+    results.filter((r) => !r.ok).forEach((r) => push('err', '删除失败：' + r.path + '（' + r.error + '）'));
+    send(res, 200, { ok: failed === 0, deleted: deleted, failed: failed, results: results });
   },
   'GET /api/pages': (req, res) => {
     try { send(res, 200, { pages: listPages() }); }

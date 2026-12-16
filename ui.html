@@ -143,7 +143,9 @@ input.f:focus{border-color:var(--faint)}
 .row-item .dir{width:210px;color:var(--faint);font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:0 0 auto}
 .row-item .sz{width:64px;text-align:right;color:var(--faint);font-size:11px;flex:0 0 auto}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(172px,1fr));gap:12px;padding:14px}
-.tile{border:1px solid var(--border);border-radius:9px;overflow:hidden;background:var(--card);cursor:pointer}
+.tile{border:1px solid var(--border);border-radius:9px;overflow:hidden;background:var(--card);cursor:pointer;position:relative}
+.mchk{width:15px;height:15px;flex:0 0 auto;cursor:pointer;accent-color:var(--accent)}
+.tile .tile-chk{position:absolute;top:8px;left:8px;z-index:2;background:rgba(0,0,0,.5);border-radius:3px}
 .tile:hover{border-color:var(--faint)}
 .tile .ph{aspect-ratio:4/3;background:var(--card2);display:flex;align-items:center;justify-content:center;color:var(--faint);font-size:11px}
 .tile img{aspect-ratio:4/3;width:100%;object-fit:cover;display:block}
@@ -325,6 +327,8 @@ input.f:focus{border-color:var(--faint)}
             <div class="search" style="max-width:240px"><svg class="i"><use href="#i-search"/></svg><input id="mediaSearch" placeholder="搜索文件名"></div>
             <span class="sub" id="mediaCount"></span>
             <span class="grow"></span>
+            <button class="btn sm" id="btnSelectAll">全选</button>
+            <button class="btn sm danger" id="btnDeleteSelected" disabled>删除选中</button>
             <button class="btn sm" id="btnMediaLayout"><svg class="i"><use href="#i-sliders"/></svg>列表</button>
           </div>
           <div class="media-body" id="mediaBody"></div>
@@ -442,7 +446,7 @@ input.f:focus{border-color:var(--faint)}
 
 <script>
 
-var state = { page:'posts', file:null, dirty:false, posts:[], lastSeq:0, previewing:false, publishing:false, config:{}, autoTimer:null, images:[], mediaFolder:'', mediaLayout:'list', mmPath:null };
+var state = { page:'posts', file:null, dirty:false, posts:[], lastSeq:0, previewing:false, publishing:false, config:{}, autoTimer:null, images:[], mediaFolder:'', mediaLayout:'list', mmPath:null, mediaSelected:{} };
 var $ = function (id) { return document.getElementById(id); };
 var esc = function (s) { return String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); };
 var el = function (tag, cls, html) { var e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
@@ -806,12 +810,17 @@ function renderMedia() {
   var q = $('mediaSearch').value.trim().toLowerCase();
   var box = $('mediaBody'); box.innerHTML = '';
   var list = state.images.filter(function (it) { return (!state.mediaFolder || folderOf(it.path) === state.mediaFolder) && (!q || it.name.toLowerCase().indexOf(q) >= 0); });
-  if (!list.length) { var e0 = el('div', '', '没有图片'); e0.style.cssText = 'padding:30px;color:var(--faint);font-size:12px;text-align:center'; box.appendChild(e0); return; }
+  if (!list.length) { var e0 = el('div', '', '没有图片'); e0.style.cssText = 'padding:30px;color:var(--faint);font-size:12px;text-align:center'; box.appendChild(e0); updateMediaSelection(); return; }
   if (state.mediaLayout === 'list') {
     var wrap = el('div', 'rows');
     list.forEach(function (it) {
       var r = el('div', 'row-item');
-      r.innerHTML = '<span class="badge">' + esc((it.name.split('.').pop() || '').toUpperCase().slice(0, 4)) + '</span><span class="nm" title="' + esc(it.path) + '">' + esc(it.name) + '</span><span class="dir">' + esc(folderOf(it.path)) + '</span><span class="sz">' + fmtSize(it.size) + '</span>';
+      r.innerHTML = '<input type="checkbox" class="mchk" title="选中">' +
+        '<span class="badge">' + esc((it.name.split('.').pop() || '').toUpperCase().slice(0, 4)) + '</span><span class="nm" title="' + esc(it.path) + '">' + esc(it.name) + '</span><span class="dir">' + esc(folderOf(it.path)) + '</span><span class="sz">' + fmtSize(it.size) + '</span>';
+      var chk = r.querySelector('.mchk');
+      chk.checked = !!state.mediaSelected[it.path];
+      chk.onclick = function (e) { e.stopPropagation(); };
+      chk.onchange = function () { toggleMediaSelect(it.path, chk.checked); };
       r.onclick = function () { openImage(it); };
       wrap.appendChild(r);
     });
@@ -838,6 +847,12 @@ function renderMedia() {
       img.alt = it.name; img.style.display = 'none';
       var cap = el('div', 'cap', esc(it.name) + '<br><span>' + fmtSize(it.size) + '</span>');
       t.appendChild(ph); t.appendChild(img); t.appendChild(cap);
+      var tchk = document.createElement('input');
+      tchk.type = 'checkbox'; tchk.className = 'mchk tile-chk'; tchk.title = '选中';
+      tchk.checked = !!state.mediaSelected[it.path];
+      tchk.onclick = function (e) { e.stopPropagation(); };
+      tchk.onchange = function () { toggleMediaSelect(it.path, tchk.checked); };
+      t.appendChild(tchk);
       t.onclick = function () { openImage(it); };
       var job = { url: it.thumb || it.url, fallback: it.url, img: img, ph: ph, path: it.path, retried: false };
       t._job = job;
@@ -847,7 +862,37 @@ function renderMedia() {
     });
     box.appendChild(grid);
   }
+  updateMediaSelection();
 }
+function mediaSelectedPaths() {
+  return Object.keys(state.mediaSelected || {}).filter(function (p) { return state.mediaSelected[p]; });
+}
+function updateMediaSelection() {
+  var n = mediaSelectedPaths().length;
+  var del = $('btnDeleteSelected');
+  if (del) { del.textContent = n ? ('删除选中（' + n + '）') : '删除选中'; del.disabled = !n; }
+  var sa = $('btnSelectAll');
+  if (sa) {
+    var list = currentMediaList();
+    sa.textContent = list.length && list.every(function (it) { return state.mediaSelected[it.path]; }) ? '取消全选' : '全选';
+  }
+}
+function toggleMediaSelect(path, on) {
+  if (on) state.mediaSelected[path] = true; else delete state.mediaSelected[path];
+  updateMediaSelection();
+}
+function deleteSelectedImages() {
+  var paths = mediaSelectedPaths();
+  if (!paths.length) return;
+  if (!confirm('确定从图床删除选中的 ' + paths.length + ' 张图片？引用它们的文章会显示不出来。')) return;
+  var btn = $('btnDeleteSelected'); if (btn) btn.disabled = true;
+  postJSON('/api/images/delete', { paths: paths }).then(function (j) {
+    toast(j.failed ? ('已删除 ' + j.deleted + ' 张，失败 ' + j.failed + ' 张') : ('已删除 ' + j.deleted + ' 张图片'), j.failed ? 'err' : 'ok');
+    state.mediaSelected = {};
+    loadImages(true);
+  }).catch(function (e) { toast('批量删除失败：' + e.message, 'err'); loadImages(true); });
+}
+
 function currentMediaList() {
   var q = $('mediaSearch').value.trim().toLowerCase();
   return state.images.filter(function (x) {
@@ -1003,6 +1048,13 @@ var navs = document.querySelectorAll('.nav[data-page]');
 for (var i = 0; i < navs.length; i++) (function (b) { b.onclick = function () { setPage(b.getAttribute('data-page')); }; })(navs[i]);
 $('search').oninput = renderPosts;
 $('mediaSearch').oninput = renderMedia;
+$('btnSelectAll').onclick = function () {
+  var list = currentMediaList();
+  var all = list.length && list.every(function (it) { return state.mediaSelected[it.path]; });
+  list.forEach(function (it) { if (all) delete state.mediaSelected[it.path]; else state.mediaSelected[it.path] = true; });
+  renderMedia();
+};
+$('btnDeleteSelected').onclick = deleteSelectedImages;
 $('btnMediaLayout').onclick = function () {
   state.mediaLayout = state.mediaLayout === 'list' ? 'grid' : 'list';
   $('btnMediaLayout').innerHTML = '<svg class="i"><use href="#i-sliders"/></svg>' + (state.mediaLayout === 'list' ? '列表' : '缩略图');
