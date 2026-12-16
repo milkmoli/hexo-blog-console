@@ -394,6 +394,10 @@ async function doPublish() {
   try {
     const snap = commitPaths('publish: 站点更新 ' + new Date().toLocaleString('zh-CN'), null);
     if (snap.reason === 'no-repo') push('info', '源码仓库未初始化，跳过 git 提交');
+    try {
+      const drafts = fs.readdirSync(POSTS_DIR).filter((f) => /^_.*\.md$/i.test(f));
+      if (drafts.length) push('warn', '有 ' + drafts.length + ' 篇草稿未发布（文件名以 _ 开头，Hexo 会跳过）：' + drafts.join('、'));
+    } catch (e) {}
     publish.phase = 'clean';
     if (await runHexo(['clean']) !== 0) throw new Error('clean 失败');
     publish.phase = 'generate';

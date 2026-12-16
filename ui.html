@@ -236,6 +236,7 @@ input.f:focus{border-color:var(--faint)}
             <span class="sub" id="counter"></span>
             <button class="btn sm" id="btnImage"><svg class="i"><use href="#i-image"/></svg>图片</button>
             <button class="btn sm" id="btnMeta"><svg class="i"><use href="#i-sliders"/></svg>元信息</button>
+            <button class="btn sm primary" id="btnDraftPublish" style="display:none">发布草稿</button>
             <button class="btn sm" id="btnTogglePreview"><svg class="i"><use href="#i-file"/></svg>预览</button>
             <button class="btn sm" id="btnSave"><svg class="i"><use href="#i-save"/></svg>保存</button>
             <button class="btn sm danger icon" id="btnDelete" title="删除"><svg class="i"><use href="#i-trash"/></svg></button>
@@ -527,6 +528,7 @@ function openPost(file) {
   api('/api/post?file=' + encodeURIComponent(file)).then(function (j) {
     state.file = j.file; state.dirty = false;
     $('content').value = j.content; $('current').textContent = j.file;
+    var dpb = $('btnDraftPublish'); if (dpb) dpb.style.display = /^_/.test(j.file) ? '' : 'none';
     fillMeta(j.meta);
     $('metaInfo').textContent = (j.meta.date || '') + (j.meta.categories ? ' · ' + j.meta.categories : '');
     renderPosts(); updateCounter();
@@ -1065,6 +1067,18 @@ $('btnSettingsSave').onclick = function () {
 };
 
 $('btnSave').onclick = function () { save(); };
+$('btnDraftPublish').onclick = function () {
+  if (!state.file || !/^_/.test(state.file)) return;
+  var target = state.file.replace(/^_+/, '').replace(/\.md$/i, '');
+  if (!confirm('把草稿《' + state.file + '》发布为《' + target + '.md》吗？')) return;
+  postJSON('/api/rename', { file: state.file, name: target }).then(function (j) {
+    toast('已发布：' + j.file, 'ok');
+    state.file = j.file;
+    var dpb = $('btnDraftPublish'); if (dpb) dpb.style.display = 'none';
+    $('current').textContent = j.file;
+    loadPosts();
+  }).catch(function (e) { toast('发布草稿失败：' + e.message, 'err'); });
+};
 $('btnMeta').onclick = function () { $('metaPanel').classList.toggle('hidden'); };
 $('btnTogglePreview').onclick = function () { var p = $('previewPane'); p.classList.toggle('hidden'); if (!p.classList.contains('hidden')) renderPreview(); };
 $('btnImage').onclick = function () { uploadMode = 'insert'; $('filePicker').click(); };
