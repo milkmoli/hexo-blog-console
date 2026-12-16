@@ -497,9 +497,13 @@ function setPage(page) {
     loadConfigPage();
   } else if (page === 'deploy') {
     $('pageSub').textContent = '构建并发布到 GitHub Pages';
-    $('headActions').innerHTML = '<button class="btn" id="btnPreview"><svg class="i" id="prevIcon"><use href="#i-play"/></svg><span id="prevText">本地预览</span></button><button class="btn primary" id="btnPublish"><svg class="i"><use href="#i-upload"/></svg>发布上线</button>';
+    $('headActions').innerHTML = '<button class="btn" id="btnPreview"><svg class="i" id="prevIcon"><use href="#i-play"/></svg><span id="prevText">本地预览</span></button><button class="btn" id="btnStopPublish" style="display:none">终止发布</button><button class="btn primary" id="btnPublish"><svg class="i"><use href="#i-upload"/></svg>发布上线</button>';
     $('btnPreview').onclick = togglePreview;
     $('btnPublish').onclick = publish;
+    $('btnStopPublish').onclick = function () {
+      if (!confirm('终止当前发布？已经推送出去的版本不会回滚。')) return;
+      postJSON('/api/publish/stop', {}).then(function () { toast('已终止发布', 'ok'); }).catch(function (e) { toast('终止失败：' + e.message, 'err'); });
+    };
     loadHistory();
   }
 }
@@ -977,6 +981,8 @@ function appendLog(line) {
 function poll() {
   api('/api/state').then(function (s) {
     if (s.publish && s.publish.running) { $('statDeploySub').textContent = phases[s.publish.phase] || '处理中'; }
+    var sb = $('btnStopPublish'); if (sb) sb.style.display = (s.publish && s.publish.running) ? '' : 'none';
+    var pb = $('btnPublish'); if (pb) pb.disabled = !!(s.publish && s.publish.running);
     else if (state.publishing) { state.publishing = false; loadPosts(); }
     if (s.lastDeploy) { $('statDeploy').textContent = s.lastDeploy; if (!(s.publish && s.publish.running)) $('statDeploySub').textContent = '点击右上角重新发布'; }
     state.previewing = s.preview;

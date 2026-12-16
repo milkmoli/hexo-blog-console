@@ -56,7 +56,8 @@ const HOST = '127.0.0.1';
 let logs = [];
 let seq = 0;
 let previewProc = null;
-let publish = { running: false, phase: 'idle', startedAt: 0 };
+let publish = { running: false, phase: 'idle', startedAt: 0, cancelled: false };
+let publishChild = null;
 let lastDeploy = '';
 let savedAt = 0;
 
@@ -106,10 +107,51 @@ function runHexo(args) {
   return new Promise((resolve) => {
     push('cmd', '$ hexo ' + args.join(' '));
     const p = spawn(process.execPath, [HEXO_CLI, ...args], { cwd: BLOG, windowsHide: true, env: Object.assign({}, process.env, { FORCE_COLOR: '0' }) });
-    p.stdout.on('data', (d) => push('out', d));
-    p.stderr.on('data', (d) => push('out', d));
-    p.on('error', (e) => { push('err', e.message); resolve(-1); });
-    p.on('close', (code) => resolve(code));
+    publishChild = p;
+
+    let settled = false;
+    let lastOutput = Date.now();
+    let doneTimer = null;
+    let idleTimer = null;
+
+    const finish = (code) => {
+      if (settled) return;
+      settled = true;
+      if (doneTimer) clearTimeout(doneTimer);
+      if (idleTimer) clearInterval(idleTimer);
+      if (publishChild === p) publishChild = null;
+      resolve(code);
+    };
+
+    const onData = (d) => {
+      lastOutput = Date.now();
+      push('out', d);
+      const txt = String(d);
+      // hexo deploy 已打印 Deploy done，但主题版本检查的网络连接可能让进程不退出
+      if (/Deploy done: git/i.test(txt) && !doneTimer) {
+        doneTimer = setTimeout(() => {
+          if (settled) return;
+          push('warn', 'hexo ' + (args[0] || '') + ' 已输出 Deploy done，但进程没有退出（常见原因是主题版本检查挂住的网络连接），已自动结束');
+          try { p.kill(); } catch (e) {}
+          finish(0);
+        }, 10000);
+      }
+    };
+
+    p.stdout.on('data', onData);
+    p.stderr.on('data', onData);
+    p.on('error', (e) => { push('err', e.message); finish(-1); });
+    p.on('close', (code) => finish(code));
+
+    // 长时间没有任何输出 → 判定卡死
+    idleTimer = setInterval(() => {
+      if (settled) return;
+      if (Date.now() - lastOutput > 180000) {
+        push('warn', 'hexo ' + (args[0] || '') + ' 超过 3 分钟没有输出，已终止');
+        try { p.kill(); } catch (e) {}
+        finish(-1);
+      }
+    }, 5000);
   });
 }
 
@@ -348,7 +390,7 @@ function deployHint() {
 }
 
 async function doPublish() {
-  publish = { running: true, phase: 'commit', startedAt: Date.now() };
+  publish = { running: true, phase: 'commit', startedAt: Date.now(), cancelled: false };
   try {
     const snap = commitPaths('publish: 站点更新 ' + new Date().toLocaleString('zh-CN'), null);
     if (snap.reason === 'no-repo') push('info', '源码仓库未初始化，跳过 git 提交');
@@ -372,8 +414,13 @@ async function doPublish() {
     lastDeploy = new Date().toLocaleString('zh-CN');
     push('ok', '上线完成' + (config.siteUrl ? '：' + config.siteUrl : ''));
   } catch (e) {
-    publish.phase = 'error';
-    push('err', '发布中断：' + e.message);
+    if (publish.cancelled) {
+      publish.phase = 'idle';
+      push('warn', '发布已被手动终止');
+    } else {
+      publish.phase = 'error';
+      push('err', '发布中断：' + e.message);
+    }
     if (/generate/i.test(e.message)) {
       const bad = scanTagProblems();
       if (bad.length) {
@@ -1123,6 +1170,15 @@ const routes = {
   'POST /api/publish': (req, res) => {
     if (publish.running) return send(res, 409, { error: '正在发布中' });
     doPublish();
+    send(res, 200, { ok: true });
+  },
+  'POST /api/publish/stop': (req, res) => {
+    if (!publish.running) return send(res, 200, { ok: true, idle: true });
+    publish.cancelled = true;
+    if (publishChild) { try { publishChild.kill(); } catch (e) {} }
+    publish.running = false;
+    publish.phase = 'idle';
+    push('warn', '已手动终止发布');
     send(res, 200, { ok: true });
   },
   'POST /api/preview': async (req, res) => {
