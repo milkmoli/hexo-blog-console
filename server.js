@@ -508,8 +508,18 @@ async function uploadImage(name, base64, options) {
   const now = new Date();
   const month = String(now.getMonth() + 1).padStart(2, '0');
   const base = path.basename(name, path.extname(name)).replace(/[^\w\u4e00-\u9fa5-]+/g, '-').slice(0, 40) || 'image';
-  const file = base + '-' + Date.now().toString(36) + '.' + ext;
-  const rel = [config.imageDir || 'blog', String(now.getFullYear()), month, file].filter(Boolean).join('/');
+  // 保留原文件名；只有同名文件已存在时才追加 -2、-3…
+  let file = base + '.' + ext;
+  let rel = [config.imageDir || 'blog', String(now.getFullYear()), month, file].filter(Boolean).join('/');
+  for (let n = 2; n <= 50; n++) {
+    const probe = await fetch('https://api.github.com/repos/' + config.imageRepo + '/contents/' + rel + '?ref=' + (config.imageBranch || 'main'), {
+      headers: { Authorization: 'Bearer ' + token, 'User-Agent': 'hexo-blog-console', Accept: 'application/vnd.github+json' }
+    });
+    if (probe.status === 404) break;
+    file = base + '-' + n + '.' + ext;
+    rel = [config.imageDir || 'blog', String(now.getFullYear()), month, file].filter(Boolean).join('/');
+    if (n === 50) throw new Error('同名文件太多，请改名后重试');
+  }
   const res = await fetch('https://api.github.com/repos/' + config.imageRepo + '/contents/' + rel, {
     method: 'PUT',
     headers: {
