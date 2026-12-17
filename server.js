@@ -496,13 +496,14 @@ async function compressImage(buffer, ext) {
   }
 }
 
-async function uploadImage(name, base64) {
+async function uploadImage(name, base64, options) {
+  const useCompress = !(options && options.compress === false);
   const token = githubToken();
   if (!token) throw new Error('没有可用的 GitHub token（配置 githubToken 或登录过 git）');
   const ext = (path.extname(name) || '.png').toLowerCase().replace('.', '');
   if (['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg'].indexOf(ext) < 0) throw new Error('不支持的图片格式：' + ext);
   const raw = Buffer.from(base64, 'base64');
-  const compressed = await compressImage(raw, ext);
+  const compressed = useCompress ? await compressImage(raw, ext) : { buffer: raw, info: null };
   const payload = compressed.buffer;
   const now = new Date();
   const month = String(now.getMonth() + 1).padStart(2, '0');
@@ -1163,8 +1164,8 @@ const routes = {
     if (input.__tooBig) return send(res, 413, { error: '图片超过 45MB，请先压缩后再传' });
     if (!input.data) return send(res, 400, { error: '缺少图片数据' });
     try {
-      const r = await uploadImage(String(input.name || 'image.png'), String(input.data));
-      send(res, 200, { ok: true, url: r.url, path: r.path, compress: r.compress });
+      const r = await uploadImage(String(input.name || 'image.png'), String(input.data), { compress: !input.original });
+      send(res, 200, { ok: true, url: r.url, path: r.path, compress: r.compress, original: !!input.original });
     } catch (e) {
       send(res, 500, { error: e.message });
     }
