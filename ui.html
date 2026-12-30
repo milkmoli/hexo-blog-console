@@ -188,6 +188,43 @@ input.f:focus{border-color:var(--faint)}
 .markdown-body table{border-collapse:collapse;width:100%}
 .markdown-body th,.markdown-body td{border:1px solid var(--border);padding:6px 10px;text-align:left}
 .markdown-body img{max-width:100%;border-radius:6px}
+
+/* ---------------- 视觉美化（Magic UI / Radix / Motion 风格） ---------------- */
+body{background:radial-gradient(1100px 560px at 85% -12%, rgba(184,52,74,.14), transparent 62%),radial-gradient(900px 520px at -12% 110%, rgba(82,112,220,.10), transparent 60%),var(--bg)}
+html[data-theme="light"] body{background:radial-gradient(1100px 560px at 85% -12%, rgba(184,52,74,.08), transparent 62%),radial-gradient(900px 520px at -12% 110%, rgba(82,112,220,.07), transparent 60%),var(--bg)}
+.rail-brand .logo{background:linear-gradient(135deg,#d54862,#8f1f33);box-shadow:0 6px 18px rgba(184,52,74,.35)}
+.nav{transition:background .16s ease,color .16s ease,transform .16s ease}
+.nav:hover{transform:translateX(2px)}
+.nav.on{box-shadow:inset 2px 0 0 var(--accent)}
+.card{box-shadow:0 1px 0 rgba(255,255,255,.02) inset,0 10px 28px rgba(0,0,0,.14)}
+html[data-theme="light"] .card{box-shadow:0 1px 0 rgba(255,255,255,.7) inset,0 10px 26px rgba(20,30,60,.08)}
+.btn{transition:background .16s ease,border-color .16s ease,transform .16s ease,box-shadow .16s ease}
+.btn:hover{transform:translateY(-1px)}
+.btn:active{transform:translateY(0) scale(.98)}
+.btn.primary{background:linear-gradient(135deg,#ca3f57,#9d2338);border-color:transparent;box-shadow:0 4px 16px rgba(184,52,74,.28)}
+.btn.primary:hover{filter:brightness(1.08)}
+.page:not(.hidden){animation:pageIn .2s ease}
+@keyframes pageIn{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+.post{transition:background .15s ease,border-color .15s ease,transform .15s ease}
+.post:hover{transform:translateX(2px)}
+.search input:focus,input.f:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+#themeIcon{transition:transform .45s cubic-bezier(.34,1.56,.64,1)}
+#themeIcon.spin{transform:rotate(180deg) scale(1.12)}
+.media-body.drop-over{outline:2px dashed var(--accent);outline-offset:-8px;background:var(--accent-soft)}
+.kbd{font-size:10px;border:1px solid var(--border);border-radius:4px;padding:0 5px;color:var(--faint);margin-left:auto}
+.cmd-overlay{position:fixed;inset:0;background:rgba(0,0,0,.55);backdrop-filter:blur(3px);z-index:100;display:flex;justify-content:center;align-items:flex-start;padding-top:12vh}
+.cmd{width:560px;max-width:92vw;background:var(--card);border:1px solid var(--border);border-radius:14px;box-shadow:0 30px 80px rgba(0,0,0,.5);overflow:hidden;animation:cmdIn .16s ease}
+@keyframes cmdIn{from{opacity:0;transform:translateY(-8px) scale(.98)}to{opacity:1;transform:none}}
+.cmd-input{display:flex;align-items:center;gap:10px;padding:12px 16px;border-bottom:1px solid var(--border)}
+.cmd-input input{flex:1;height:30px;border:0;outline:none;background:transparent;color:var(--text);font:inherit;font-size:15px}
+.cmd-list{max-height:340px;overflow:auto;padding:6px}
+.cmd-item{display:flex;align-items:center;gap:10px;padding:9px 10px;border-radius:8px;cursor:pointer;font-size:13px}
+.cmd-item .ci-kind{font-size:10.5px;color:var(--faint);margin-left:auto}
+.cmd-item:hover,.cmd-item.sel{background:var(--accent-soft)}
+.cmd-item.sel{box-shadow:inset 2px 0 0 var(--accent)}
+.cmd-empty{padding:24px;text-align:center;color:var(--faint);font-size:12.5px}
+.cmd-foot{padding:8px 14px;border-top:1px solid var(--border);font-size:11px;color:var(--faint);display:flex;gap:12px}
 </style>
 </head>
 <body>
@@ -205,6 +242,7 @@ input.f:focus{border-color:var(--faint)}
     <button class="nav" data-page="deploy"><svg class="i"><use href="#i-upload"/></svg>部署</button>
     <button class="nav" data-page="settings"><svg class="i"><use href="#i-sliders"/></svg>设置</button>
     <button class="nav" data-page="config"><svg class="i"><use href="#i-terminal"/></svg>配置</button>
+    <button class="nav" id="btnCmd"><svg class="i"><use href="#i-search"/></svg><span>命令面板</span><span class="kbd">Ctrl K</span></button>
     <div class="rail-sep"></div>
     <div class="rail-foot">
       <button class="nav" id="btnTheme"><svg class="i" id="themeIcon"><use href="#i-moon"/></svg><span id="themeText">深色</span></button>
@@ -444,6 +482,13 @@ input.f:focus{border-color:var(--faint)}
   </div>
 </div>
 
+<div class="cmd-overlay hidden" id="cmdOverlay">
+  <div class="cmd">
+    <div class="cmd-input"><svg class="i"><use href="#i-search"/></svg><input id="cmdInput" placeholder="跳转到页面、搜索文章…"></div>
+    <div class="cmd-list" id="cmdList"></div>
+    <div class="cmd-foot"><span>↑↓ 选择</span><span>Enter 打开</span><span>Esc 关闭</span></div>
+  </div>
+</div>
 <div class="toast hidden" id="toast"></div>
 <input type="file" id="filePicker" accept="image/*" multiple style="display:none">
 
@@ -1223,10 +1268,85 @@ $('mmDelete').onclick = function () {
   if (!confirm('确定从图床删除这张图片？引用它的文章会显示不出来。')) return;
   postJSON('/api/images/delete', { path: state.mmPath }).then(function () { $('mediaModal').classList.add('hidden'); toast('已删除', 'ok'); loadImages(true); }).catch(function (e) { toast('删除失败：' + e.message, 'err'); });
 };
+/* 命令面板（Ctrl+K） */
+var cmdState = { sel: 0, items: [] };
+function cmdAllItems() {
+  var items = [
+    { kind: '页面', icon: 'i-file', label: '文章', run: function () { setPage('posts'); } },
+    { kind: '页面', icon: 'i-file', label: '页面', run: function () { setPage('pages'); } },
+    { kind: '页面', icon: 'i-trash', label: '回收站', run: function () { setPage('trash'); } },
+    { kind: '页面', icon: 'i-image', label: '图库', run: function () { setPage('media'); } },
+    { kind: '页面', icon: 'i-upload', label: '部署', run: function () { setPage('deploy'); } },
+    { kind: '页面', icon: 'i-sliders', label: '设置', run: function () { setPage('settings'); } },
+    { kind: '页面', icon: 'i-terminal', label: '配置', run: function () { setPage('config'); } }
+  ];
+  (state.posts || []).forEach(function (p) {
+    items.push({ kind: '文章', icon: 'i-file', label: p.title || p.file, sub: p.date || '', run: function () { setPage('posts'); openPost(p.file); } });
+  });
+  (state.pages || []).forEach(function (pg) {
+    items.push({ kind: '独立页面', icon: 'i-file', label: pg.title || pg.path, sub: pg.path, run: function () { setPage('pages'); openPage(pg); } });
+  });
+  return items;
+}
+function renderCmd() {
+  var q = $('cmdInput').value.trim().toLowerCase();
+  var all = cmdAllItems().filter(function (it) { return !q || ((it.label || '') + ' ' + (it.sub || '')).toLowerCase().indexOf(q) >= 0; });
+  cmdState.items = all;
+  if (cmdState.sel >= all.length) cmdState.sel = Math.max(0, all.length - 1);
+  var box = $('cmdList'); box.innerHTML = '';
+  if (!all.length) { box.innerHTML = '<div class="cmd-empty">没有匹配项</div>'; return; }
+  all.forEach(function (it, idx) {
+    var e = el('div', 'cmd-item' + (idx === cmdState.sel ? ' sel' : ''));
+    e.innerHTML = '<svg class="i"><use href="#' + it.icon + '"/></svg><span>' + esc(it.label) + '</span><span class="ci-kind">' + esc(it.kind) + '</span>';
+    e.onclick = function () { runCmd(idx); };
+    box.appendChild(e);
+  });
+}
+function runCmd(i) { var it = cmdState.items[i]; if (!it) return; closeCmd(); it.run(); }
+function openCmd() {
+  $('cmdOverlay').classList.remove('hidden');
+  $('cmdInput').value = ''; cmdState.sel = 0; renderCmd();
+  $('cmdInput').focus();
+  if (!state.pages) loadPages().then(function () { if (!$('cmdOverlay').classList.contains('hidden')) renderCmd(); });
+}
+function closeCmd() { $('cmdOverlay').classList.add('hidden'); }
+$('btnCmd').onclick = openCmd;
+$('cmdInput').oninput = function () { cmdState.sel = 0; renderCmd(); };
+$('cmdInput').onkeydown = function (e) {
+  if (e.key === 'ArrowDown') { e.preventDefault(); if (cmdState.sel < cmdState.items.length - 1) cmdState.sel++; renderCmd(); }
+  else if (e.key === 'ArrowUp') { e.preventDefault(); if (cmdState.sel > 0) cmdState.sel--; renderCmd(); }
+  else if (e.key === 'Enter') { e.preventDefault(); runCmd(cmdState.sel); }
+};
+$('cmdOverlay').onclick = function (e) { if (e.target === $('cmdOverlay')) closeCmd(); };
+
+/* 图库拖拽上传（React Dropzone 风格） */
+(function () {
+  var body = $('mediaBody');
+  if (!body) return;
+  body.addEventListener('dragover', function (e) {
+    if (!e.dataTransfer) return;
+    e.preventDefault();
+    body.classList.add('drop-over');
+  });
+  body.addEventListener('dragleave', function (e) { if (e.target === body) body.classList.remove('drop-over'); });
+  body.addEventListener('drop', function (e) {
+    e.preventDefault();
+    body.classList.remove('drop-over');
+    var files = [].slice.call((e.dataTransfer && e.dataTransfer.files) || []).filter(function (f) {
+      return /^image\//.test(f.type) || /\.(png|jpe?g|webp|gif|avif|bmp)$/i.test(f.name);
+    });
+    if (!files.length) return;
+    uploadMode = 'media';
+    uploadFiles(files);
+  });
+})();
+
 $('btnTheme').onclick = function () {
   var next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
   document.documentElement.setAttribute('data-theme', next);
   $('themeIcon').innerHTML = '<use href="' + (next === 'dark' ? '#i-moon' : '#i-sun') + '"/>';
+  $('themeIcon').classList.add('spin');
+  setTimeout(function () { $('themeIcon').classList.remove('spin'); }, 460);
   $('themeText').textContent = next === 'dark' ? '深色' : '浅色';
   try { localStorage.setItem('blogConsoleTheme', next); } catch (e) {}
 };
@@ -1234,7 +1354,8 @@ $('btnSite').onclick = function () { if (state.config.siteUrl) window.open(state
 document.addEventListener('keydown', function (e) {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); save(); }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'n') { e.preventDefault(); if (state.page === 'posts') openNew(); }
-  if (e.key === 'Escape') { $('modal').classList.add('hidden'); $('mediaModal').classList.add('hidden'); }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); openCmd(); }
+  if (e.key === 'Escape') { $('modal').classList.add('hidden'); $('mediaModal').classList.add('hidden'); closeCmd(); }
   if (!$('mediaModal').classList.contains('hidden')) {
     if (e.key === 'ArrowLeft') { e.preventDefault(); stepImage(-1); }
     if (e.key === 'ArrowRight') { e.preventDefault(); stepImage(1); }
